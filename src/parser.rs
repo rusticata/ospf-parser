@@ -87,7 +87,7 @@ pub fn parse_ospfv2_link_state_request_packet(
     OspfLinkStateRequestPacket::parse(input)
 }
 
-impl<'a> Parse<&'a [u8]> for OspfLinkStateAdvertisement {
+impl Parse<& [u8]> for OspfLinkStateAdvertisement {
     fn parse(input: &[u8]) -> IResult<&[u8], OspfLinkStateAdvertisement> {
         let (_, word) = peek(be_u32)(input)?;
         let ls_type = (word & 0xff) as u8;
@@ -133,7 +133,7 @@ impl<'a> Parse<&'a [u8]> for OspfLinkStateAdvertisement {
     }
 }
 
-impl<'a> Parse<&'a [u8]> for Ospfv3LinkStateAdvertisement {
+impl Parse<&[u8]> for Ospfv3LinkStateAdvertisement {
     fn parse(input: &[u8]) -> IResult<&[u8], Ospfv3LinkStateAdvertisement> {
         let (_, word) = peek(be_u32)(input)?;
         let ls_type = (word & 0xffff) as u16;
@@ -235,6 +235,27 @@ fn parse_ospf_tos_routes_f(input: &[u8], packet_length: u16) -> IResult<&[u8], V
     let (data_routes, rem) = input.split_at(packet_length as usize - 28);
     let (_, routes) = many0(complete(OspfTosRoute::parse))(data_routes)?;
     Ok((rem, routes))
+}
+
+pub(crate) fn parse_opaque_data(
+    lsa_length: u16,
+) -> impl Fn(&[u8]) -> IResult<&[u8], Vec<u8>> {
+    move |input: &[u8]| parse_opaque_data_f(input, lsa_length)
+}
+
+fn parse_opaque_data_f(input: &[u8], lsa_length: u16) -> IResult<&[u8], Vec<u8>> {
+    if lsa_length == 20 {
+        return Ok((input, Vec::new()));
+    }
+
+    // 28 is the offset of the first TOS Route
+    if lsa_length < 20 || lsa_length as usize - 20 > input.len() {
+        return Err(nom::Err::Error(make_error(input, ErrorKind::LengthValue)));
+    }
+
+    let len = (lsa_length as usize).saturating_sub(20);
+    let (remaining_input, bytes) = nom::bytes::complete::take(len)(input)?;
+    Ok((remaining_input, bytes.to_vec()))
 }
 
 pub(crate) fn parse_ospfv3_router_links(
